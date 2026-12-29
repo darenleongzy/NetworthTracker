@@ -22,6 +22,29 @@ function uploadFile(content: string, name = "accounts.csv", type = "text/csv") {
   return file;
 }
 describe("CSV import workspace", () => {
+  it("offers a full-page reload when an export uses an outdated action, without retrying", async () => {
+    const user = userEvent.setup();
+    vi.mocked(downloadAccountCsv).mockRejectedValueOnce(new Error('Server Action "old-id" was not found on the server.'));
+    render(<AccountCsvWorkspace accounts={[{ id, name: "Brokerage", type: "investment" }]} imports={[]} initialAccountId={id} />);
+    await user.click(screen.getByRole("button", { name: "Download CSV" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("older app version");
+    expect(screen.getByRole("link", { name: "Reload latest version" })).toHaveAttribute("href", `/dashboard/accounts/import?account=${id}`);
+    expect(screen.getByRole("alert")).not.toHaveTextContent("old-id");
+    expect(screen.getByRole("button", { name: "Download CSV" })).toBeDisabled();
+    expect(downloadAccountCsv).toHaveBeenCalledTimes(1);
+  });
+  it("clears stale confirmation and never replays a financial update automatically", async () => {
+    const user = userEvent.setup();
+    vi.mocked(confirmAccountCsv).mockRejectedValueOnce(new Error('Failed to find Server Action "old-confirm".'));
+    render(<AccountCsvWorkspace accounts={[]} imports={[batch]} />);
+    await user.click(screen.getByRole("button", { name: "View details" }));
+    await user.click(screen.getByRole("checkbox", { name: /I verified the average purchase price/ }));
+    await user.click(screen.getByRole("button", { name: "Confirm 1 changes" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("review Import history");
+    expect(screen.queryByRole("region", { name: "Import preview" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "View details" })).toBeDisabled();
+    expect(confirmAccountCsv).toHaveBeenCalledTimes(1);
+  });
   it("shows independent import/export panels without step numbers or ChatGPT content", () => {
     render(<AccountCsvWorkspace accounts={[]} imports={[]} />);
     expect(screen.getByRole("region", { name: "Export accounts" })).toBeInTheDocument();
@@ -87,5 +110,7 @@ describe("CSV import workspace", () => {
     vi.mocked(previewAccountCsv).mockRejectedValue(new Error("Row 2: average price is required"));
     await user.click(screen.getByRole("button", { name: "Preview changes" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("average price is required");
+    expect(screen.queryByRole("link", { name: "Reload latest version" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Preview changes" })).toBeEnabled();
   });
 });

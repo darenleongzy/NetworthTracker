@@ -4,10 +4,11 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Download, Upload, CheckCircle2, FileSpreadsheet, ArrowLeft } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { downloadAccountCsv, previewAccountCsv, confirmAccountCsv, refreshCsvSnapshots } from "@/lib/account-csv-actions";
 import { CSV_MAX_BYTES, describeCsvChanges, parseAccountCsv, safeCsvFilename, type CsvImport } from "@/lib/account-csv";
+import { isStaleServerActionError, STALE_ACTION_MESSAGE } from "@/lib/server-action-errors";
 
 export function AccountCsvWorkspace({ accounts, imports, initialAccountId }: {
   accounts: { id: string; name: string; type: string }[];
@@ -18,7 +19,9 @@ export function AccountCsvWorkspace({ accounts, imports, initialAccountId }: {
   const [selected, setSelected] = useState<string[]>(initialAccountId ? [initialAccountId] : accounts.map((a) => a.id));
   const [preview, setPreview] = useState<CsvImport | null>(null);
   const [acknowledged, setAcknowledged] = useState<string[]>([]);
-  const [busy, setBusy] = useState(false);
+  const [working, setBusy] = useState(false);
+  const [needsReload, setNeedsReload] = useState(false);
+  const busy = working || needsReload;
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -26,8 +29,13 @@ export function AccountCsvWorkspace({ accounts, imports, initialAccountId }: {
   const warnings = preview?.changes.flatMap((c) => c.warnings) ?? [];
 
   async function run(task: () => Promise<void>) {
+    if (needsReload) return;
     setBusy(true); setError(""); setNotice("");
-    try { await task(); } catch (e) { setError(e instanceof Error ? e.message : "Something went wrong. Please try again."); }
+    try { await task(); } catch (e) {
+      if (isStaleServerActionError(e)) {
+        setNeedsReload(true); resetPreview(); setError(STALE_ACTION_MESSAGE);
+      } else setError(e instanceof Error ? e.message : "Something went wrong. Please try again.");
+    }
     finally { setBusy(false); }
   }
   function resetPreview() { setPreview(null); setAcknowledged([]); }
@@ -74,7 +82,7 @@ export function AccountCsvWorkspace({ accounts, imports, initialAccountId }: {
           parseAccountCsv(await file!.text());
           const form = new FormData(); form.set("file", file!); form.set("statement_date", date);
           setPreview(await previewAccountCsv(form)); router.refresh();
-        })}><Upload size={16} /> {busy ? "Working..." : "Preview changes"}</Button>
+        })}><Upload size={16} /> {working ? "Working..." : "Preview changes"}</Button>
       </section>
     </div>
 
@@ -87,7 +95,10 @@ export function AccountCsvWorkspace({ accounts, imports, initialAccountId }: {
       </div>
     </details>
 
-    {error && <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">{error}</div>}
+    {error && <div role="alert" className="space-y-3 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
+      <p>{error}</p>
+      {needsReload && <a className={buttonVariants({ variant: "outline" })} href={initialAccountId ? `/dashboard/accounts/import?account=${encodeURIComponent(initialAccountId)}` : "/dashboard/accounts/import"}>Reload latest version</a>}
+    </div>}
     {notice && <p role="status" className="text-sm text-primary">{notice}</p>}
 
     {preview && <section className="space-y-4 rounded-2xl border bg-card p-5 sm:p-6" aria-label="Import preview">
@@ -114,7 +125,7 @@ export function AccountCsvWorkspace({ accounts, imports, initialAccountId }: {
       {preview.status === "applied" ? <p role="status" className="flex items-center gap-2 text-sm text-primary"><CheckCircle2 size={18} />{preview.snapshot_pending ? "Changes saved; chart refresh pending." : "Changes saved and account charts refreshed."}</p>
         : <Button disabled={busy || !preview.changes.length || warnings.some((w) => !acknowledged.includes(w))} onClick={() => run(async () => {
           setPreview(await confirmAccountCsv(preview.id, acknowledged)); router.refresh();
-        })}>{busy ? "Applying..." : `Confirm ${preview.changes.length} changes`}</Button>}
+        })}>{working ? "Applying..." : `Confirm ${preview.changes.length} changes`}</Button>}
     </section>}
 
     <section className="space-y-3" aria-label="Import history"><h2 className="text-lg font-semibold">Import history</h2>
