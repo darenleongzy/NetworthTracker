@@ -30,6 +30,7 @@ export function StockHoldingForm({
     holding?.cost_basis_per_share?.toString() ?? ""
   );
   const [loading, setLoading] = useState(false);
+  const [expectedVersion, setExpectedVersion] = useState(holding?.updated_at);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -40,7 +41,8 @@ export function StockHoldingForm({
         ticker,
         parseFloat(shares),
         parseFloat(costBasis),
-        holding?.id
+        holding?.id,
+        expectedVersion
       );
       setOpen(false);
       if (!holding) {
@@ -51,14 +53,17 @@ export function StockHoldingForm({
       toast.success(holding ? "Stock updated" : "Stock added");
     } catch (err) {
       console.error(err);
-      toast.error("Failed to save stock holding");
+      toast.error(err instanceof Error ? err.message : "Failed to save stock holding");
     } finally {
       setLoading(false);
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={(next) => {
+      if (next && holding) { setExpectedVersion(holding.updated_at); setTicker(holding.ticker); setShares(String(holding.shares)); setCostBasis(String(holding.cost_basis_per_share)); }
+      setOpen(next);
+    }}>
       <DialogTrigger asChild>
         {holding ? (
           <Button variant="ghost" size="sm">

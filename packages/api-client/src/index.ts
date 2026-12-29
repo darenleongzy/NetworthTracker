@@ -205,7 +205,8 @@ export function createTrackMyWorthApiClient(supabase: SupabaseClient) {
         balance: number,
         currency: string = "USD",
         holdingId?: string,
-        label?: string | null
+        label?: string | null,
+        expectedVersion?: string
       ) {
         const userId = await requireUserId(supabase);
         const { data: account, error: accountError } = await supabase
@@ -219,11 +220,14 @@ export function createTrackMyWorthApiClient(supabase: SupabaseClient) {
         }
 
         if (holdingId) {
+          const current = await supabase.from("cash_holdings").select("updated_at").eq("id", holdingId).eq("account_id", accountId).single();
+          if (current.error) throw new Error("Holding not found");
           const { error } = await supabase
             .from("cash_holdings")
             .update({ balance, currency, label })
-            .eq("id", holdingId);
-          if (error) throw new Error(error.message);
+            .eq("id", holdingId).eq("account_id", accountId)
+            .eq("updated_at", expectedVersion ?? current.data.updated_at).select("id").single();
+          if (error) throw new Error("This holding changed. Refresh and review before saving.");
           return;
         }
 
@@ -235,7 +239,8 @@ export function createTrackMyWorthApiClient(supabase: SupabaseClient) {
 
       async upsertCpfBalances(
         accountId: string,
-        holdings: { label: string; balance: number }[]
+        holdings: { label: string; balance: number }[],
+        expectedVersions?: Record<string, string | null>
       ) {
         const userId = await requireUserId(supabase);
         const { data: account, error: accountError } = await supabase
@@ -250,31 +255,15 @@ export function createTrackMyWorthApiClient(supabase: SupabaseClient) {
 
         const { data: existing } = await supabase
           .from("cash_holdings")
-          .select("id, label")
+          .select("id, label, updated_at")
           .eq("account_id", accountId)
           .in("label", ["OA", "SA", "MA"]);
 
-        const existingMap = new Map(existing?.map((item) => [item.label, item.id]) ?? []);
-
-        for (const holding of holdings) {
-          const existingId = existingMap.get(holding.label);
-          if (existingId) {
-            const { error } = await supabase
-              .from("cash_holdings")
-              .update({ balance: holding.balance, currency: "SGD" })
-              .eq("id", existingId);
-            if (error) throw new Error(error.message);
-            continue;
-          }
-
-          const { error } = await supabase.from("cash_holdings").insert({
-            account_id: accountId,
-            balance: holding.balance,
-            currency: "SGD",
-            label: holding.label,
-          });
-          if (error) throw new Error(error.message);
-        }
+        const { error } = await supabase.rpc("update_cpf_balances_checked", {
+          account_key: accountId, proposed: holdings,
+          expected: expectedVersions ?? Object.fromEntries((existing ?? []).map((h) => [h.label, h.updated_at])),
+        });
+        if (error) throw new Error(error.message);
       },
 
       async removeCash(id: string) {
@@ -299,7 +288,8 @@ export function createTrackMyWorthApiClient(supabase: SupabaseClient) {
         ticker: string,
         shares: number,
         costBasisPerShare: number,
-        holdingId?: string
+        holdingId?: string,
+        expectedVersion?: string
       ) {
         const userId = await requireUserId(supabase);
         const { data: account, error: accountError } = await supabase
@@ -314,6 +304,8 @@ export function createTrackMyWorthApiClient(supabase: SupabaseClient) {
 
         const upperTicker = ticker.toUpperCase();
         if (holdingId) {
+          const current = await supabase.from("stock_holdings").select("updated_at").eq("id", holdingId).eq("account_id", accountId).single();
+          if (current.error) throw new Error("Holding not found");
           const { error } = await supabase
             .from("stock_holdings")
             .update({
@@ -321,8 +313,9 @@ export function createTrackMyWorthApiClient(supabase: SupabaseClient) {
               shares,
               cost_basis_per_share: costBasisPerShare,
             })
-            .eq("id", holdingId);
-          if (error) throw new Error(error.message);
+            .eq("id", holdingId).eq("account_id", accountId)
+            .eq("updated_at", expectedVersion ?? current.data.updated_at).select("id").single();
+          if (error) throw new Error("This holding changed. Refresh and review before saving.");
           return;
         }
 

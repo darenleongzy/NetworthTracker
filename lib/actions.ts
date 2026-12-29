@@ -227,7 +227,8 @@ export async function upsertCashHolding(
   balance: number,
   currency: string = "USD",
   holdingId?: string,
-  label?: string | null
+  label?: string | null,
+  expectedVersion?: string
 ) {
   const supabase = await createClient();
   const {
@@ -256,7 +257,7 @@ export async function upsertCashHolding(
     // Verify holding belongs to user's account
     const { data: existingHolding } = await supabase
       .from("cash_holdings")
-      .select("account_id, balance, currency, label")
+      .select("account_id, balance, currency, label, updated_at")
       .eq("id", holdingId)
       .single();
 
@@ -267,8 +268,10 @@ export async function upsertCashHolding(
     const { error } = await supabase
       .from("cash_holdings")
       .update({ balance, currency, label })
-      .eq("id", holdingId);
-    if (error) throw new Error(error.message);
+      .eq("id", holdingId)
+      .eq("updated_at", expectedVersion ?? existingHolding.updated_at)
+      .select("id").single();
+    if (error) throw new Error("This holding changed. Refresh and review it before saving again.");
 
     if (
       !existingHolding ||
@@ -315,7 +318,8 @@ export async function upsertCashHolding(
 
 export async function upsertCpfHoldings(
   accountId: string,
-  holdings: { label: string; balance: number }[]
+  holdings: { label: string; balance: number }[],
+  expectedVersions?: Record<string, string | null>
 ) {
   const supabase = await createClient();
   const {
@@ -337,57 +341,15 @@ export async function upsertCpfHoldings(
   // Get existing CPF holdings for this account
   const { data: existing } = await supabase
     .from("cash_holdings")
-    .select("id, label, balance")
+    .select("id, label, balance, updated_at")
     .eq("account_id", accountId)
     .in("label", ["OA", "SA", "MA"]);
 
-  const existingMap = new Map(existing?.map((h) => [h.label, h.id]) ?? []);
-  const previousValues = new Map(
-    (existing ?? []).map((holding) => [
-      holding.label ?? "",
-      Number(holding.balance),
-    ])
-  );
-
-  for (const { label, balance } of holdings) {
-    const existingId = existingMap.get(label);
-    if (existingId) {
-      // Update existing
-      const { error } = await supabase
-        .from("cash_holdings")
-        .update({ balance, currency: "SGD" })
-        .eq("id", existingId);
-      if (error) throw new Error(error.message);
-    } else {
-      // Insert new
-      const { error } = await supabase
-        .from("cash_holdings")
-        .insert({ account_id: accountId, balance, currency: "SGD", label });
-      if (error) throw new Error(error.message);
-    }
-  }
-
-  const changedLabels = holdings
-    .filter(({ label, balance }) => Number(previousValues.get(label) ?? 0) !== balance)
-    .map(({ label }) => label);
-
-  if (changedLabels.length > 0) {
-    await recordAccountHistoryEvent(
-      user.id,
-      accountId,
-      "cpf_holdings_updated",
-      account.name ?? "CPF Account",
-      {
-        updatedLabels: changedLabels,
-        before: Object.fromEntries(
-          holdings.map(({ label }) => [label, Number(previousValues.get(label) ?? 0)])
-        ),
-        after: Object.fromEntries(
-          holdings.map(({ label, balance }) => [label, balance])
-        ),
-      }
-    );
-  }
+  const { error } = await supabase.rpc("update_cpf_balances_checked", {
+    account_key: accountId, proposed: holdings,
+    expected: expectedVersions ?? Object.fromEntries((existing ?? []).map((h) => [h.label, h.updated_at])),
+  });
+  if (error) throw new Error(error.message);
 
   await saveAccountSnapshotForAccount(user.id, accountId);
 
@@ -579,7 +541,8 @@ export async function upsertStockHolding(
   ticker: string,
   shares: number,
   costBasisPerShare: number,
-  holdingId?: string
+  holdingId?: string,
+  expectedVersion?: string
 ) {
   const supabase = await createClient();
   const {
@@ -610,7 +573,7 @@ export async function upsertStockHolding(
     // Verify holding belongs to user's account
     const { data: existingHolding } = await supabase
       .from("stock_holdings")
-      .select("account_id, ticker, shares, cost_basis_per_share")
+      .select("account_id, ticker, shares, cost_basis_per_share, updated_at")
       .eq("id", holdingId)
       .single();
 
@@ -625,8 +588,10 @@ export async function upsertStockHolding(
         shares,
         cost_basis_per_share: costBasisPerShare,
       })
-      .eq("id", holdingId);
-    if (error) throw new Error(error.message);
+      .eq("id", holdingId)
+      .eq("updated_at", expectedVersion ?? existingHolding.updated_at)
+      .select("id").single();
+    if (error) throw new Error("This holding changed. Refresh and review it before saving again.");
 
     if (
       !existingHolding ||

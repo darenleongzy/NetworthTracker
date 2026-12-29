@@ -35,12 +35,13 @@ export function CashHoldingForm({
   const [balance, setBalance] = useState(holding?.balance?.toString() ?? "");
   const [currency, setCurrency] = useState(holding?.currency ?? "USD");
   const [loading, setLoading] = useState(false);
+  const [expectedVersion, setExpectedVersion] = useState(holding?.updated_at);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
     try {
-      await upsertCashHolding(accountId, parseFloat(balance), currency, holding?.id);
+      await upsertCashHolding(accountId, parseFloat(balance), currency, holding?.id, holding?.label, expectedVersion);
       setOpen(false);
       if (!holding) {
         setBalance("");
@@ -49,14 +50,17 @@ export function CashHoldingForm({
       toast.success(holding ? "Holding updated" : "Holding added");
     } catch (err) {
       console.error(err);
-      toast.error("Failed to save holding");
+      toast.error(err instanceof Error ? err.message : "Failed to save holding");
     } finally {
       setLoading(false);
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={(next) => {
+      if (next && holding) { setExpectedVersion(holding.updated_at); setBalance(String(holding.balance)); setCurrency(holding.currency); }
+      setOpen(next);
+    }}>
       <DialogTrigger asChild>
         {holding ? (
           <Button variant="ghost" size="sm">
