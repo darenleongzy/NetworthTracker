@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getStockPrices } from "@/lib/stock-api";
 import { getExchangeRates } from "@/lib/exchange-rates";
-import { exportAccountCsv, parseAccountCsv, safeCsvFilename, CSV_MAX_BYTES, type CsvExport, type CsvImport } from "@/lib/account-csv";
+import { exportAccountCsv, parseAccountCsv, safeCsvFilename, CSV_FORMAT_ERROR, CSV_MAX_BYTES, type CsvExport, type CsvImport } from "@/lib/account-csv";
 import type { AccountWithHoldings } from "@/lib/types";
 
 async function authenticated() {
@@ -36,7 +36,7 @@ export async function previewAccountCsv(form: FormData): Promise<CsvImport> {
   const bytes = await file.arrayBuffer();
   let text: string;
   try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
-  catch { throw new Error("Save the file as UTF-8 CSV."); }
+  catch { throw new Error(CSV_FORMAT_ERROR); }
   const rows = parseAccountCsv(text);
   const exportId = rows[0].export_id;
   if (rows.some((row) => row.export_id !== exportId)) throw new Error("Do not mix different exports.");

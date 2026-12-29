@@ -13,7 +13,7 @@ The migration has local PostgreSQL engine tests using PGlite. Those tests are is
 
 Open Accounts > Import / export, or use the shortcut on an individual account. Select accounts, download CSV, edit and upload it, then confirm the preview. Every applied holding event records `source=csv_upload`, the displayed original filename, server timestamp, before/after values and a link to the import batch. Filenames are escaped and stripped of control/path characters. No original file bytes are retained. Owner-only receipts retain the normalized changes and fingerprint; deleting the user removes their private import data.
 
-Supported: cash balances/currencies/labels, stock quantities and average cost per share, CPF OA/SA/MA balances in SGD, and explicit new holdings in existing accounts. This release does not import account renames, deletions, settings or historical valuations. XLS/XLSX support is deferred. The UI includes instructions and a ChatGPT prompt.
+Supported: cash balances/currencies/labels, stock quantities and average cost per share, CPF OA/SA/MA balances in SGD, and explicit new holdings in existing accounts. This release does not import account renames, deletions, settings or historical valuations. XLS/XLSX support is deferred. Independent Export and Import panels include CSV editing instructions. Downloads carry a `.csv` filename and `text/csv` type. Invalid file extensions, changed template columns/versions, delimiters, or malformed rows are rejected with a wrong-format message before preview; the server also validates every upload.
 
 ## Template v1
 
