@@ -39,6 +39,8 @@ If an import reports a conflict, refresh/export current holdings and review agai
 
 ## Verification
 
+If an old open tab reports `Server Action ... was not found on the server`, reload the page or open `/dashboard/accounts/import` in a new browser tab. This is a deployment-version mismatch, not a CSV or account-ownership failure. The workspace recognises this error and offers a full-page reload while blocking further actions; it never automatically retries an import. Select the local file again after reload and check Import history before confirming. Already-open pages from before this recovery UI was deployed still require a manual refresh. Do not clear site storage or change database permissions for this error.
+
 `npx vitest run lib/account-csv.test.ts lib/account-csv-db.test.ts components/account-csv-workspace.test.tsx`
 
 Database tests exercise ownership, direct-write denial, rollback, missing average price, required acknowledgements (including SQL NULL bypass attempts), stale exports/previews, duplicate additions, exact decimal snapshots, invalid prices, CPF conflicts and user deletion. Run `npm run build`, `npm run mobile:typecheck`, and the existing web/mobile tests before release. Browser layout checks can use fixture data without touching production balances; a staging smoke test is still required after applying the migration.
