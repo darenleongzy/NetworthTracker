@@ -7,7 +7,7 @@ import { Download, Upload, CheckCircle2, FileSpreadsheet, ArrowLeft } from "luci
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { downloadAccountCsv, previewAccountCsv, confirmAccountCsv, refreshCsvSnapshots } from "@/lib/account-csv-actions";
-import { describeCsvChanges, type CsvImport } from "@/lib/account-csv";
+import { CSV_MAX_BYTES, describeCsvChanges, parseAccountCsv, safeCsvFilename, type CsvImport } from "@/lib/account-csv";
 
 export function AccountCsvWorkspace({ accounts, imports, initialAccountId }: {
   accounts: { id: string; name: string; type: string }[];
@@ -36,9 +36,10 @@ export function AccountCsvWorkspace({ accounts, imports, initialAccountId }: {
     <Link href="/dashboard/accounts" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft size={16} /> Accounts</Link>
     <div className="app-page-header"><div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">Portfolio tools</p>
       <h1 className="app-page-title mt-2">Import & export</h1><p className="app-page-subtitle">Update your holdings from a CSV, with a review before anything changes.</p></div></div>
-    <div className="grid gap-6 rounded-2xl border bg-card p-5 sm:p-6 md:grid-cols-2">
-      <section className="space-y-4">
-        <h2 className="text-lg font-semibold">1. Download your accounts</h2>
+    <div className="grid items-start gap-6 md:grid-cols-2">
+      <section aria-label="Export accounts" className="min-w-0 space-y-4 rounded-2xl border bg-card p-5 sm:p-6">
+        <h2 className="text-lg font-semibold">Export accounts</h2>
+        <p className="text-sm text-muted-foreground">Download selected accounts as a CSV file for your records or editing.</p>
         <div className="max-h-48 space-y-2 overflow-y-auto">
           {accounts.map((a) => <label key={a.id} className="flex min-h-10 items-center gap-3 text-sm">
             <input type="checkbox" checked={selected.includes(a.id)} disabled={busy} onChange={(e) => setSelected(e.target.checked ? [...selected, a.id] : selected.filter((id) => id !== a.id))} className="size-4 accent-primary" />
@@ -48,14 +49,17 @@ export function AccountCsvWorkspace({ accounts, imports, initialAccountId }: {
         </div>
         <Button variant="outline" disabled={busy || !selected.length} onClick={() => run(async () => {
           const result = await downloadAccountCsv(selected);
-          const url = URL.createObjectURL(new Blob([result.csv], { type: "text/csv;charset=utf-8" }));
-          const anchor = document.createElement("a"); anchor.href = url; anchor.download = result.filename; anchor.click();
+          const filename = safeCsvFilename(result.filename);
+          const url = URL.createObjectURL(new File([result.csv], filename, { type: "text/csv;charset=utf-8" }));
+          const anchor = document.createElement("a"); anchor.href = url; anchor.download = filename;
+          document.body.appendChild(anchor); anchor.click(); anchor.remove();
           setTimeout(() => URL.revokeObjectURL(url), 1000);
           setNotice("CSV downloaded. Keep all IDs and column names unchanged.");
         })}><Download size={16} /> Download CSV</Button>
       </section>
-      <section className="space-y-4 border-t pt-5 md:border-l md:border-t-0 md:pl-6 md:pt-0">
-        <h2 className="text-lg font-semibold">2. Upload your changes</h2>
+      <section aria-label="Import accounts" className="min-w-0 space-y-4 rounded-2xl border bg-card p-5 sm:p-6">
+        <h2 className="text-lg font-semibold">Import accounts</h2>
+        <p className="text-sm text-muted-foreground">Upload an edited Track My Worth CSV and review changes before applying them.</p>
         <label className="block space-y-2 text-sm"><span>Edited CSV file</span>
           <Input type="file" accept=".csv,text/csv" disabled={busy} onChange={(e) => { setFile(e.target.files?.[0] ?? null); resetPreview(); }} />
         </label>
@@ -65,19 +69,21 @@ export function AccountCsvWorkspace({ accounts, imports, initialAccountId }: {
         </label>
         <p className="text-xs text-muted-foreground">This is a reference date. Changes apply to your current holdings.</p>
         <Button disabled={busy || !file} onClick={() => run(async () => {
-          resetPreview(); const form = new FormData(); form.set("file", file!); form.set("statement_date", date);
+          resetPreview(); safeCsvFilename(file!.name);
+          if (file!.size > CSV_MAX_BYTES) throw new Error("CSV exceeds 2 MB.");
+          parseAccountCsv(await file!.text());
+          const form = new FormData(); form.set("file", file!); form.set("statement_date", date);
           setPreview(await previewAccountCsv(form)); router.refresh();
         })}><Upload size={16} /> {busy ? "Working..." : "Preview changes"}</Button>
       </section>
     </div>
 
     <details className="rounded-xl border px-4 py-3 text-sm">
-      <summary className="cursor-pointer font-medium">Editing instructions & ChatGPT prompt</summary>
+      <summary className="cursor-pointer font-medium">CSV editing instructions</summary>
       <div className="mt-3 space-y-3 text-muted-foreground">
         <p>Change balance, label, or currency for cash. For stocks, provide shares and average_price together, in the exported price unit (GBp means pence, GBP means pounds). Do not use market price as average purchase price. An average price of zero requires zero_cost_reason.</p>
         <p>To add a holding, copy a row from the destination account, set action to add, clear holding_id, and use a new row_id such as new-1. Keep that row_id on retries. Cash rows must leave ticker, shares and average_price empty; stock rows must leave label and balance empty. CPF supports OA, SA and MA in SGD.</p>
         <p>Use plain decimals with no thousands separators, at most 8 decimal places. Exports expire after 30 days; previews expire after 24 hours. XLS/XLSX files are not supported yet.</p>
-        <blockquote className="border-l-2 border-primary pl-3 text-foreground">Update this Track My Worth CSV using my statement. Preserve the column names, template version, export ID, account IDs and existing holding/row IDs. Supply resulting balances and positions, not transaction amounts. For every changed stock position, verify both shares and average_price in the exported currency/unit. Do not guess missing values, change tickers on existing rows, or delete rows to remove holdings. Return a UTF-8 CSV and explain any uncertainty.</blockquote>
       </div>
     </details>
 
@@ -86,7 +92,7 @@ export function AccountCsvWorkspace({ accounts, imports, initialAccountId }: {
 
     {preview && <section className="space-y-4 rounded-2xl border bg-card p-5 sm:p-6" aria-label="Import preview">
       <div className="flex flex-wrap items-start justify-between gap-3"><div>
-        <h2 className="text-lg font-semibold">{preview.status === "applied" ? "Import receipt" : "3. Review your changes"}</h2>
+        <h2 className="text-lg font-semibold">{preview.status === "applied" ? "Import receipt" : "Review your changes"}</h2>
         <p className="mt-1 break-all text-sm text-muted-foreground">CSV upload · {preview.filename}</p>
       </div><span className="rounded-full bg-secondary px-3 py-1 text-xs">{preview.changes.length} changes · {preview.unchanged_count} unchanged</span></div>
       <p className="text-xs text-muted-foreground">Amounts below are holding balances and cost basis, not live market valuations. Chart values refresh after confirmation.</p>

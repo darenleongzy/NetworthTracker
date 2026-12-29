@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canonicalDecimal, exportAccountCsv, parseAccountCsv, totalCost, safeCsvFilename, type CsvExport } from "./account-csv";
+import { CSV_COLUMNS, CSV_FORMAT_ERROR, canonicalDecimal, exportAccountCsv, parseAccountCsv, totalCost, safeCsvFilename, type CsvExport } from "./account-csv";
 
 const id = "11111111-1111-4111-8111-111111111111";
 const fixture: CsvExport = { id, accounts: [{ id, name: "Brokerage", type: "investment", revision: "0" }], rows: [{
@@ -7,6 +7,30 @@ const fixture: CsvExport = { id, accounts: [{ id, name: "Brokerage", type: "inve
   label: "", ticker: "AAPL", currency: "USD", shares: "10", average_price: "123.45", balance: "",
 }] };
 describe("account CSV contract", () => {
+  it.each([
+    ["renamed header", (csv: string) => csv.replace("average_price", "price")],
+    ["missing header", (csv: string) => csv.replace("average_price,", "")],
+    ["extra header", (csv: string) => csv.replace("template_version,", "extra,template_version,")],
+    ["duplicate header", (csv: string) => csv.replace("average_price", "shares")],
+    ["semicolon delimiter", (csv: string) => csv.replaceAll(",", ";")],
+    ["tab delimiter", (csv: string) => csv.replaceAll(",", "\t")],
+    ["unsupported template", (csv: string) => csv.replace('"1",', '"2",')],
+    ["missing row cell", (csv: string) => csv.replace(/,""\r\n$/, "\r\n")],
+    ["extra row cell", (csv: string) => csv.replace(/\r\n$/, ',"extra"\r\n')],
+    ["renamed spreadsheet binary", () => "PK\u0000workbook.xlsx"],
+  ])("rejects %s with actionable format guidance", (_, alter) => {
+    expect(() => parseAccountCsv(alter(exportAccountCsv(fixture)))).toThrow(CSV_FORMAT_ERROR);
+  });
+  it.each(["statement.xlsx", "statement.xls", "statement.csv.txt", "statement"])("rejects wrong file type %s", (name) => {
+    expect(() => safeCsvFilename(name)).toThrow(CSV_FORMAT_ERROR);
+  });
+  it("accepts reordered known columns and an uppercase CSV extension", () => {
+    const parsed = parseAccountCsv(exportAccountCsv(fixture))[0];
+    const columns = [...CSV_COLUMNS].reverse();
+    const csv = columns.join(",") + "\n" + columns.map((key) => JSON.stringify(parsed[key]).replaceAll('\\"', '""')).join(",");
+    expect(parseAccountCsv(csv)[0]).toEqual(parsed);
+    expect(safeCsvFilename("statement.CSV")).toBe("statement.CSV");
+  });
   it("round trips commas and quoted names with BOM and CRLF", () => {
     expect(parseAccountCsv(exportAccountCsv(fixture))[0]).toMatchObject(fixture.rows[0]);
   });

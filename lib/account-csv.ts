@@ -1,5 +1,6 @@
 export const CSV_MAX_BYTES = 2 * 1024 * 1024;
 export const CSV_MAX_ROWS = 1000;
+export const CSV_FORMAT_ERROR = "Wrong CSV format. Upload a Track My Worth .csv export with its original columns and template version. Save it as comma-separated UTF-8 CSV, not XLS/XLSX.";
 export const CSV_COLUMNS = [
   "template_version", "export_id", "action", "row_id", "account_id", "holding_id",
   "account_name", "account_type", "kind", "label", "ticker", "currency",
@@ -82,7 +83,7 @@ export function exportAccountCsv(data: CsvExport): string {
 
 export function safeCsvFilename(name: string): string {
   const safe = name.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069/\\]/g, "_").slice(0, 180);
-  if (!/\.csv$/i.test(safe)) throw new Error("Choose a .csv file (XLSX support is coming later).");
+  if (!/\.csv$/i.test(safe)) throw new Error(CSV_FORMAT_ERROR);
   return safe;
 }
 
@@ -90,10 +91,10 @@ export function safeCsvFilename(name: string): string {
 export function parseAccountCsv(text: string): CsvRow[] {
   if (new TextEncoder().encode(text).length > CSV_MAX_BYTES) throw new Error("CSV exceeds 2 MB.");
   text = text.replace(/^\uFEFF/, "");
-  if (/[\u0000\ufffd]/.test(text)) throw new Error("Use a UTF-8 CSV file.");
+  if (/[\u0000\ufffd]/.test(text)) throw new Error(CSV_FORMAT_ERROR);
   const records: string[][] = [];
   let row: string[] = [], field = "", quoted = false, closed = false;
-  const pushField = () => { row.push(field); field = ""; closed = false; if (row.length > CSV_COLUMNS.length) throw new Error("Too many columns."); };
+  const pushField = () => { row.push(field); field = ""; closed = false; if (row.length > CSV_COLUMNS.length) throw new Error(`${CSV_FORMAT_ERROR} Too many columns.`); };
   const pushRow = () => { pushField(); records.push(row); row = []; if (records.length > CSV_MAX_ROWS + 1) throw new Error("CSV exceeds 1000 rows."); };
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
@@ -104,25 +105,25 @@ export function parseAccountCsv(text: string): CsvRow[] {
     } else if (c === ",") pushField();
     else if (c === "\n" || c === "\r") { if (c === "\r" && text[i + 1] === "\n") i++; pushRow(); }
     else if (c === '"' && !field && !closed) quoted = true;
-    else { if (closed || c === '"') throw new Error("Malformed CSV quoting."); field += c; }
+    else { if (closed || c === '"') throw new Error(`${CSV_FORMAT_ERROR} Malformed CSV quoting.`); field += c; }
     if (field.length > 500) throw new Error("A CSV field exceeds 500 characters.");
   }
-  if (quoted) throw new Error("Unclosed CSV quote.");
+  if (quoted) throw new Error(`${CSV_FORMAT_ERROR} Unclosed CSV quote.`);
   if (field || row.length || closed) pushRow();
   const headers = records.shift();
   if (!headers || headers.length !== CSV_COLUMNS.length || new Set(headers).size !== headers.length || CSV_COLUMNS.some((k) => !headers.includes(k))) {
-    throw new Error("CSV columns do not match the template. Keep all exported column names.");
+    throw new Error(CSV_FORMAT_ERROR);
   }
   if (!records.length) throw new Error("CSV has no holding rows. Add rows using the template instructions.");
   const seen = new Set<string>();
   return records.map((cells, index) => {
     try {
-      if (cells.length !== headers.length) throw new Error("Column count does not match the header.");
+      if (cells.length !== headers.length) throw new Error(`${CSV_FORMAT_ERROR} Column count does not match the header.`);
       const row = Object.fromEntries(headers.map((h, i) => [h, cells[i]])) as CsvRow;
       for (const key of ["account_name", "label", "zero_cost_reason"] as const) {
         if (/^'[\s]*[=+@-]|^''|^'[\t\r\n]/.test(row[key])) row[key] = row[key].slice(1);
       }
-      if (row.template_version !== "1") throw new Error("Unsupported template version.");
+      if (row.template_version !== "1") throw new Error(`${CSV_FORMAT_ERROR} Unsupported template version.`);
       if (!/^[a-f\d-]{36}$/i.test(row.export_id) || !/^[a-f\d-]{36}$/i.test(row.account_id)) throw new Error("Keep the original IDs.");
       if (!/^[\w-]{1,64}$/.test(row.row_id) || seen.has(row.row_id)) throw new Error("Use a unique row_id for each row.");
       seen.add(row.row_id);
