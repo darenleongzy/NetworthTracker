@@ -26,6 +26,7 @@ export function CpfHoldingsForm({
 }) {
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [versions, setVersions] = useState<Record<string, string | null>>(() => Object.fromEntries(holdings.map((h) => [h.label ?? "", h.updated_at])));
 
   // Initialize balances from existing holdings
   const getInitialBalance = (label: string) => {
@@ -40,6 +41,7 @@ export function CpfHoldingsForm({
   // Reset form when dialog opens
   const handleOpenChange = (isOpen: boolean) => {
     if (isOpen) {
+      setVersions(Object.fromEntries(holdings.map((h) => [h.label ?? "", h.updated_at])));
       setOaBalance(getInitialBalance("OA"));
       setSaBalance(getInitialBalance("SA"));
       setMaBalance(getInitialBalance("MA"));
@@ -56,12 +58,12 @@ export function CpfHoldingsForm({
         { label: "SA", balance: parseFloat(saBalance) || 0 },
         { label: "MA", balance: parseFloat(maBalance) || 0 },
       ];
-      await upsertCpfHoldings(accountId, holdingsData);
+      await upsertCpfHoldings(accountId, holdingsData, versions);
       setOpen(false);
       toast.success("CPF balances updated");
     } catch (err) {
       console.error(err);
-      toast.error("Failed to save CPF balances");
+      toast.error(err instanceof Error ? err.message : "Failed to save CPF balances");
     } finally {
       setLoading(false);
     }

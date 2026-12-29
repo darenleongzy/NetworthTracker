@@ -5,6 +5,8 @@ import { getExchangeRates } from "@/lib/exchange-rates";
 import { getStockPrices } from "@/lib/stock-api";
 import { AccountList } from "@/components/account-list";
 import { CreateAccountForm } from "@/components/forms/create-account-form";
+import Link from "next/link";
+import { buttonVariants } from "@/components/ui/button";
 import type { AccountWithHoldings } from "@/lib/types";
 
 export default async function AccountsPage() {
@@ -40,7 +42,10 @@ export default async function AccountsPage() {
           <h1 className="app-page-title mt-2">Accounts</h1>
           <p className="app-page-subtitle">Organize the places your money lives.</p>
         </div>
-        <CreateAccountForm />
+        <div className="flex flex-wrap gap-2">
+          <Link className={buttonVariants({ variant: "outline" })} href="/dashboard/accounts/import">Import / export</Link>
+          <CreateAccountForm />
+        </div>
       </div>
 
       <AccountList

@@ -211,7 +211,8 @@ export default function AccountDetailScreen() {
         CPF_SUB_ACCOUNTS.map((subAccount) => ({
           label: subAccount.value,
           balance: Number(cpfBalances[subAccount.value] || 0),
-        }))
+        })),
+        Object.fromEntries(account.cash_holdings.map((h) => [h.label ?? "", h.updated_at]))
       );
     });
   }

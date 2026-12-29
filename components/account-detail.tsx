@@ -8,7 +8,7 @@ import {
   getAccountHistoryEventDetails,
 } from "@/lib/account-history";
 import { updateAccount } from "@/lib/actions";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -27,6 +27,7 @@ import { StockHoldingsTable } from "@/components/stock-holdings-table";
 import { Separator } from "@/components/ui/separator";
 import { Slider } from "@/components/ui/slider";
 import { AccountHistoryChart } from "@/components/charts/account-history-chart";
+import { describeCsvChanges, type CsvChange } from "@/lib/account-csv";
 import {
   CPF_DEFAULT_PROJECTION_YEARS,
   CPF_ORDINARY_WAGE_CEILING,
@@ -203,6 +204,7 @@ export function AccountDetail({
             <Badge variant={account.type === "investment" ? "secondary" : "default"}>
               {account.type.toUpperCase()}
             </Badge>
+            <Link className={buttonVariants({ size: "sm", variant: "outline" })} href={`/dashboard/accounts/import?account=${account.id}`}>Import / export</Link>
           </div>
         </div>
         <div className="text-left sm:text-right">
@@ -319,7 +321,10 @@ export function AccountDetail({
               <div className="space-y-4">
                 {accountHistoryEvents.map((event) => {
                   const detail = describeAccountHistoryEvent(event);
-                  const detailRows = getAccountHistoryEventDetails(event);
+                  const detailRows = event.metadata.source === "csv_upload" && event.metadata.after
+                    ? describeCsvChanges({ before: event.metadata.before, after: event.metadata.after } as CsvChange)
+                      .map((row) => ({ label: row.label, value: `${row.before} → ${row.after}` }))
+                    : getAccountHistoryEventDetails(event);
                   return (
                     <div
                       key={event.id}
@@ -330,6 +335,7 @@ export function AccountDetail({
                         <p className="text-xs text-muted-foreground">
                           {formatAccountHistoryTimestamp(event.created_at)}
                         </p>
+                        {event.metadata.source === "csv_upload" && <p className="break-all text-xs text-muted-foreground">Source: CSV upload · {String(event.metadata.filename ?? "")}</p>}
                       </div>
                       {detail && detailRows.length === 0 ? (
                         <p className="mt-2 text-sm text-muted-foreground">{detail}</p>
@@ -342,7 +348,7 @@ export function AccountDetail({
                               className="flex flex-col gap-1 text-sm sm:flex-row sm:items-start sm:justify-between"
                             >
                               <span className="font-medium text-foreground">{row.label}</span>
-                              <span className="text-slate-600 sm:text-right">{row.value}</span>
+                              <span className="break-words text-muted-foreground sm:text-right">{row.value}</span>
                             </div>
                           ))}
                         </div>
